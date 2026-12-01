@@ -40,29 +40,30 @@ PAGE = 1000
 
 
 def parse_html(path):
-    """Filas de un ReportHistory-*.html: dicts con apertura, cierre, volumen, resultado, precio de cierre, SL y TP."""
+    """Filas de la tabla «Posiciones» de un ReportHistory-*.html: apertura, cierre, volumen, resultado,
+    precio de cierre, SL y TP. Las celdas vacias se CONSERVAN (una posicion sin TP trae la celda de T/P en
+    blanco y, si se descartara, las columnas se desalinean y la fila se pierde)."""
     raw = open(path, "rb").read()
     try:
         content = raw.decode("utf-16")
     except Exception:
         content = raw.decode("utf-8", errors="ignore")
+    a = content.find("Posiciones")
+    b = content.find("rdenes", a if a >= 0 else 0)          # «Órdenes»: siguiente seccion
+    sec = content[a:b] if a >= 0 and b > a else content
     out = []
-    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", content, re.S | re.I):
-        cells = [re.sub(r"<[^>]+>", "", c).strip().replace("&nbsp;", " ").replace("\xa0", " ")
-                 for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
-        cells = [c for c in cells if c]
-        if len(cells) < 14 or cells[3].lower() not in ("buy", "sell"):
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", sec, re.S | re.I):
+        c = [re.sub(r"<[^>]+>", "", x).strip().replace("&nbsp;", " ").replace(" ", " ")
+             for x in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)]
+        if len(c) != 14 or c[3].lower() not in ("buy", "sell"):
             continue
-        if cells[4].lower() in ("in", "out", "in/out"):
-            continue   # tabla de deals (entrada/salida), no la de posiciones
         try:
-            num = lambda s: float(s.replace(",", ".").replace(" ", ""))
+            num = lambda x: float(x.replace(",", ".").replace(" ", "")) if x.strip() else 0.0
             out.append({
-                "ticket": cells[1], "open": cells[0].replace(".", "-", 2).replace(" ", "T")[:19], "type": cells[3].lower(),
-                "symbol": cells[2], "volume": num(cells[5]), "open_price": num(cells[6]),
-                "sl": num(cells[7]), "tp": num(cells[8]),
-                "close": cells[9].replace(".", "-", 2).replace(" ", "T")[:19], "close_price": num(cells[10]),
-                "profit": num(cells[13]),
+                "ticket": c[1], "open": c[0].replace(".", "-", 2).replace(" ", "T")[:19], "type": c[3].lower(),
+                "symbol": c[2], "volume": num(c[5]), "open_price": num(c[6]), "sl": num(c[7]), "tp": num(c[8]),
+                "close": c[9].replace(".", "-", 2).replace(" ", "T")[:19], "close_price": num(c[10]),
+                "profit": num(c[13]),
             })
         except ValueError:
             continue
