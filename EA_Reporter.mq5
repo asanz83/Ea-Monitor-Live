@@ -7,7 +7,7 @@
 //| — no toca ni sustituye a los EAs de trading que ya tengas puestos.|
 //+------------------------------------------------------------------+
 #property copyright "ea_monitor"
-#property version   "1.15"
+#property version   "1.16"
 #property strict
 
 input string InpServerUrl       = "https://muvioeiwhiwlcvbqiljn.supabase.co/functions/v1/ingest";
@@ -278,8 +278,11 @@ string BuildClosedTradesJson() {
     if (dtype != DEAL_TYPE_BUY && dtype != DEAL_TYPE_SELL) continue;
 
     ulong posId = HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
-    double openPrice = 0; datetime openTime = 0; double entryComm = 0;
-    FindOpeningPrice(posId, dealTicket, openPrice, openTime, entryComm);
+    double openPrice = 0; datetime openTime = 0; double entryComm = 0; double entrySL = 0, entryTP = 0;
+    FindOpeningPrice(posId, dealTicket, openPrice, openTime, entryComm, entrySL, entryTP);
+    // v1.16 -- niveles SL/TP: los de la ENTRADA (los iniciales); si ahi no constan, los del propio cierre.
+    if (entrySL <= 0) entrySL = HistoryDealGetDouble(dealTicket, DEAL_SL);
+    if (entryTP <= 0) entryTP = HistoryDealGetDouble(dealTicket, DEAL_TP);
 
     if (!first) s += ",";
     first = false;
@@ -298,6 +301,10 @@ string BuildClosedTradesJson() {
     s += "\"commission\":" + DoubleToString(HistoryDealGetDouble(dealTicket, DEAL_COMMISSION) + entryComm, 2) + ",";
     s += "\"swap\":" + DoubleToString(HistoryDealGetDouble(dealTicket, DEAL_SWAP), 2) + ",";
     s += "\"magic\":" + IntegerToString((long)HistoryDealGetInteger(dealTicket, DEAL_MAGIC)) + ",";
+    // v1.16 -- motivo real del cierre segun MT5 (no el comentario) y niveles SL/TP de la posicion.
+    s += "\"close_reason\":\"" + CloseReasonText((ENUM_DEAL_REASON)HistoryDealGetInteger(dealTicket, DEAL_REASON)) + "\",";
+    s += "\"sl\":" + DoubleToString(entrySL, 5) + ",";
+    s += "\"tp\":" + DoubleToString(entryTP, 5) + ",";
     s += "\"comment\":\"" + JsonEscape(HistoryDealGetString(dealTicket, DEAL_COMMENT)) + "\"";
     s += "}";
   }
@@ -312,8 +319,8 @@ string BuildClosedTradesJson() {
 // comisión de entrada no se sumaba (la v1.14 no corregía nada por eso). Ahora se carga el historial de
 // ESA posición con HistorySelectByPosition, y al terminar se restaura la selección de la ventana para que
 // el bucle del llamador siga igual.
-void FindOpeningPrice(ulong posId, ulong closingDeal, double &outPrice, datetime &outTime, double &outCommission) {
-  outPrice = 0; outTime = 0; outCommission = 0;
+void FindOpeningPrice(ulong posId, ulong closingDeal, double &outPrice, datetime &outTime, double &outCommission, double &outSL, double &outTP) {
+  outPrice = 0; outTime = 0; outCommission = 0; outSL = 0; outTP = 0;
   if (HistorySelectByPosition(posId)) {
     int total = HistoryDealsTotal();
     bool first = true;
@@ -324,12 +331,30 @@ void FindOpeningPrice(ulong posId, ulong closingDeal, double &outPrice, datetime
       if (first) {   // precio y hora de la primera entrada
         outPrice = HistoryDealGetDouble(t, DEAL_PRICE);
         outTime  = (datetime)HistoryDealGetInteger(t, DEAL_TIME);
+        outSL    = HistoryDealGetDouble(t, DEAL_SL);   // v1.16: SL/TP con que se abrio la posicion
+        outTP    = HistoryDealGetDouble(t, DEAL_TP);
         first = false;
       }
       outCommission += HistoryDealGetDouble(t, DEAL_COMMISSION);   // comision de la(s) pata(s) de entrada
     }
   }
   HistorySelect(g_lastHistoryCheck, TimeCurrent());   // restaura la ventana de cierres del llamador
+}
+
+//+------------------------------------------------------------------+
+// v1.16: motivo del cierre segun el DEAL_REASON de MT5.
+//   SL / TP      : saltaron el stop o el objetivo de la posicion
+//   EA           : cerrada por un experto (la logica del propio EA, o el News Manager, o cualquier otro EA)
+//   MANUAL       : cerrada a mano (terminal, movil o web)
+//   STOPOUT      : cierre forzoso por falta de margen
+//   OTRO         : cualquier otro (rollover, margen variacional, split...)
+string CloseReasonText(ENUM_DEAL_REASON r) {
+  if (r == DEAL_REASON_SL) return "SL";
+  if (r == DEAL_REASON_TP) return "TP";
+  if (r == DEAL_REASON_EXPERT) return "EA";
+  if (r == DEAL_REASON_CLIENT || r == DEAL_REASON_MOBILE || r == DEAL_REASON_WEB) return "MANUAL";
+  if (r == DEAL_REASON_SO) return "STOPOUT";
+  return "OTRO";
 }
 
 //+------------------------------------------------------------------+

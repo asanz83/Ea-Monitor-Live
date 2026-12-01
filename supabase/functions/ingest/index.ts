@@ -292,11 +292,23 @@ Deno.serve(async (req) => {
       swap: t.swap ?? null,
       magic: t.magic ?? null,
       comment: t.comment ?? null,
+      // EA_Reporter v1.16: motivo real del cierre (DEAL_REASON) y niveles SL/TP de la posicion.
+      close_reason: t.close_reason || null,
+      sl: t.sl ? t.sl : null,
+      tp: t.tp ? t.tp : null,
       inserted_at: now,
     }));
-    const { error } = await supabase
+    let { error } = await supabase
       .from("closed_trades")
       .upsert(rows, { onConflict: "account_id,ticket", ignoreDuplicates: true });
+    if (error && /close_reason|\bsl\b|\btp\b|column/i.test(error.message)) {
+      // Si la migracion 0008 no esta aplicada (columnas nuevas inexistentes) se reintenta sin ellas:
+      // guardar las operaciones es lo importante y no debe romperse por esto.
+      const legacyRows = rows.map(({ close_reason: _a, sl: _b, tp: _c, ...rest }) => rest);
+      ({ error } = await supabase
+        .from("closed_trades")
+        .upsert(legacyRows, { onConflict: "account_id,ticket", ignoreDuplicates: true }));
+    }
     if (error) return json({ error: true, message: error.message }, 500);
   }
 
