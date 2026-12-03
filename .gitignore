@@ -13,3 +13,6 @@ ea_stats_rows.txt
 ea_daily_rows.txt
 app_config_seed.sql
 fix_max_consec.sql
+
+# Respaldos de los scripts de mantenimiento (llevan filas de operaciones / la config): nunca al repo.
+mantenimiento/respaldo_*.json
