@@ -16,3 +16,4 @@ fix_max_consec.sql
 
 # Respaldos de los scripts de mantenimiento (llevan filas de operaciones / la config): nunca al repo.
 mantenimiento/respaldo_*.json
+mantenimiento/respaldo_storage_*/
